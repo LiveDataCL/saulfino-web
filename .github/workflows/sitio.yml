@@ -1,0 +1,46 @@
+# Builds the site from the shop's server and publishes it (Settings → Pages → Source: "GitHub Actions").
+# Repository variables, not secrets, since a page's visitors can see them anyway: API_URL, TENANT_ID, SITE_URL.
+name: Sitio
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sitio-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test tests/*.test.mjs
+  armar:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: revisar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/generar.mjs
+        env:
+          API_URL: ${{ vars.API_URL }}
+          TENANT_ID: ${{ vars.TENANT_ID }}
+          SITE_URL: ${{ vars.SITE_URL }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _sitio
+  publicar:
+    needs: armar
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.p.outputs.page_url }}
+    steps:
+      - id: p
+        uses: actions/deploy-pages@v4
