@@ -566,19 +566,9 @@ html,body{
 var API    = 'https://barberpilot-api-production.up.railway.app';
 var TENANT = 'saulfino';
 
-var SS = [
-  {id:'s01',nombre:'Corte',                              precio:13000},
-  {id:'s02',nombre:'Barba',                              precio:10000},
-  {id:'s03',nombre:'Corte + Barba',                      precio:22000},
-  {id:'s04',nombre:'Corte + Perfilado de barba',         precio:16000},
-  {id:'s05',nombre:'Perfilado de corte',                 precio:6000},
-  {id:'s06',nombre:'Perfilado de cejas',                 precio:4000},
-  {id:'s07',nombre:'Barba + Cejas',                      precio:13000},
-  {id:'s08',nombre:'Perfilado de barba',                 precio:6000},
-  {id:'s09',nombre:'Matizado canas cabello',             precio:8000},
-  {id:'s10',nombre:'Matizado canas barba',               precio:5000}
-  // s11 (Corte Express + Perfilado de barba) retired 2026-07-16 — removed, not repriced.
-];
+// Services and prices come ONLY from the panel, through GET /config/negocio/publico (see loadServicios). No list and no price is kept here.
+var SS = [];
+var SS_ERROR = false;
 
 var COM = {efectivo:0.5, debito:0.43, transferencia:0.5};
 
@@ -671,12 +661,7 @@ function loadBarbers(){
       renderBarbers(arr);
     })
     .catch(function(){
-      renderBarbers([
-        {bid:'b1',nombre:'Didian', iniciales:'DI',color:'#c9a84c'},
-        {bid:'b2',nombre:'Emerson',iniciales:'EM',color:'#4db87a'},
-        {bid:'b5',nombre:'Steven', iniciales:'ST',color:'#e05555'},
-        {bid:'b6',nombre:'Winder', iniciales:'WI',color:'#9b5de5'}
-      ]);
+      document.getElementById('barberGrid').innerHTML = '<div role="alert" style="grid-column:1/-1;text-align:center;padding:14px;font-size:14px;line-height:1.5">No pudimos cargar los barberos.<br><button type="button" onclick="loadBarbers()" style="margin-top:10px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--gold);background:transparent;color:inherit;font-size:14px;cursor:pointer">Reintentar</button></div>';
     });
 }
 
@@ -850,7 +835,7 @@ function enterDash(){
   document.getElementById('dashName').textContent = _bnom;
   showScreen('screenDash');
   syncOffline();
-  buildSvcOpts();
+  loadServicios();
   loadDash();
   clearInterval(_dashTimer);
   _dashTimer = setInterval(loadDash, 30000);
@@ -994,6 +979,17 @@ function logout(){
 }
 
 /* ── Register modal ──────────────────────────────────────── */
+function loadServicios(){
+  SS_ERROR = false; buildSvcOpts();
+  fetch(API+'/config/negocio/publico?tenant='+encodeURIComponent(TENANT))
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(!d.ok || !Array.isArray(d.servicios) || !d.servicios.length) throw new Error('empty');
+      SS = d.servicios.filter(function(s){ return s.precio_activo!=null; }).map(function(s){ return {id:s.servicio_id, nombre:s.nombre_canonico, precio:Number(s.precio_activo)}; });
+    })
+    .catch(function(){ if(!SS.length) SS_ERROR = true; })
+    .then(function(){ buildSvcOpts(); });
+}
 function buildSvcOpts(){
   var h='';
   for(var i=0;i<SS.length;i++){
@@ -1003,6 +999,9 @@ function buildSvcOpts(){
       +'<span class="svc-opt-pr">$'+fmt(s.precio)+'</span>'
       +'</div>';
   }
+  if(!h) h = SS_ERROR
+    ? '<div role="alert" style="padding:12px;font-size:13px">No pudimos cargar los servicios. <button type="button" onclick="loadServicios()" style="min-height:44px;background:none;border:none;color:var(--gold);text-decoration:underline;font-size:13px;cursor:pointer">Reintentar</button></div>'
+    : '<div style="padding:12px;font-size:13px;opacity:.7">Cargando servicios…</div>';
   document.getElementById('svcOpts').innerHTML = h;
 }
 
