@@ -844,7 +844,7 @@ const SVCS = [
     inc:['Corte clásico o degradado.','Perfilado y repaso de barba.','Definición de contornos.','Bebida de cortesía incluida.']},
   {id:'corte_cejas',  n:'CORTE + CEJAS',             cat:'combo',   price:15000, time:'40–50 MIN', badge:'LOOK INTEGRAL',
     desc:'Corte completo más diseño y perfilado de cejas.',   img:I[2],
-    inc:['Corte clásico personalizado.','Diseño y definición de cejas.','Acabado integral de imagen.','Bebida de cortesía incluida.']},
+    inc:['Corte personalizado.','Diseño y definición de cejas.','Acabado integral de imagen.','Bebida de cortesía incluida.']},
   {id:'barba_cejas',  n:'BARBA + CEJAS',             cat:'combo',   price:13000, time:'35–40 MIN', badge:'GROOMING TOTAL',
     desc:'Perfilado de barba y cejas en una sola sesión.',    img:I[3],
     inc:['Perfilado y diseño de barba completo.','Diseño y definición de cejas.','Navaja de precisión.']},
@@ -864,7 +864,7 @@ const fmt = n => '$' + n.toLocaleString('es-CL');
 /* ── RENDER BARBERS ── */
 function renderBarberos() {
   document.getElementById('barbScroll').innerHTML = BARBERS.map(b => `
-    <div class="bc" data-id="${b.id}" onclick="pickBarber('${b.id}')">
+    <div class="bc${window._barbSel ? (window._barbSel === b.id ? ' sel' : ' dim') : ''}" data-id="${b.id}" onclick="pickBarber('${b.id}')">
       <div class="bc-av">${b.photo?'<img src="'+b.photo+'" alt="'+b.n+'">':b.ini}</div>
       <div class="bc-name">${b.n}</div>
       <div class="bc-spec">${b.spec}</div>
@@ -918,26 +918,23 @@ renderBarberos();
   if (_initCards.length) _initCards[0].classList.add('focus');
 })();
 
+// Marks the barber as chosen. A second tap on the same barber keeps him chosen (it used to clear the choice without saying
+// so, and the next AGENDAR asked for the barber again); another barber is chosen by tapping that one.
+function marcarBarbero(id) {
+  const b = BARBERS.find(x => x.id === id);
+  if (!b) return false;
+  selBarber = b;
+  window._barbSel = id;
+  document.querySelectorAll('.bc').forEach(c => {
+    c.classList.remove('sel','dim','focus');
+    c.classList.add(c.dataset.id === id ? 'sel' : 'dim');
+  });
+  document.getElementById('barberPicked').style.display = 'block';
+  document.getElementById('barberPickedName').textContent = b.n;
+  return true;
+}
 function pickBarber(id) {
-  const cards = document.querySelectorAll('.bc');
-  const alreadySel = window._barbSel === id;
-  window._barbSel = alreadySel ? null : id;
-  cards.forEach(c => { c.classList.remove('sel','dim','focus'); });
-  if (window._barbSel) {
-    selBarber = BARBERS.find(b => b.id === id);
-    cards.forEach(c => {
-      if (c.dataset.id === id) c.classList.add('sel');
-      else c.classList.add('dim');
-    });
-    const el = document.getElementById('barberPicked');
-    el.style.display = 'block';
-    document.getElementById('barberPickedName').textContent = selBarber.n;
-    showSvcPicker(id);
-  } else {
-    selBarber = null;
-    document.getElementById('barberPicked').style.display = 'none';
-    window._barbUpdateFocus && window._barbUpdateFocus();
-  }
+  if (marcarBarbero(id)) showSvcPicker(id);
 }
 
 /* ── RENDER SERVICES ── */
@@ -1057,7 +1054,7 @@ function showBPicker(id) {
   document.getElementById('bpickOv').classList.add('on');
 }
 function pickFromBPicker(barberId) {
-  pickBarber(barberId);
+  marcarBarbero(barberId);   // the service is already chosen: its list does not open again
   closeBPicker();
   if (pendingSvcId) {
     const id = pendingSvcId;

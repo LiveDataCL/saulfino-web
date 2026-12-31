@@ -171,6 +171,12 @@ input{font-family:'Montserrat',sans-serif}
       <button class="cta" id="s1Next" onclick="goStep(2)" disabled>CONTINUAR</button>
     </div>
 
+    <!-- S0: the barber list is still loading, or did not load -->
+    <div class="screen" id="s0">
+      <div class="slots-loading" id="s0Msg">Cargando la agenda...</div>
+      <button class="cta" id="s0Retry" onclick="cargarConfig()" style="display:none">REINTENTAR</button>
+    </div>
+
     <!-- S2: Service -->
     <div class="screen" id="s2">
       <div>
@@ -267,16 +273,13 @@ input{font-family:'Montserrat',sans-serif}
 const API = 'https://barberpilot-api-production.up.railway.app';
 
 // ── Data ──────────────────────────────────────────────────────
-// Hardcoded fallback — used immediately on load and if API is unreachable
-let BARBERS_DATA = [
-  { id: 'emerson', bid: 'b2', n: 'EMERSON', spec: 'Diseños increíbles', ini: 'E'  },
-  { id: 'didian',  bid: 'b1', n: 'DIDIAN',  spec: 'Fades · Tapers',    ini: 'D'  },
-  { id: 'steven',  bid: 'b5', n: 'STEVEN',  spec: 'Cortes · Barba',    ini: 'ST' },
-  { id: 'winder',  bid: 'b6', n: 'WINDER',  spec: 'Cortes · Barba',    ini: 'W'  },
-];
+// The barber list comes ONLY from the server (GET /config/negocio/publico: the active barbers), same rule as checkin.html.
+// There is no roster in this file: an old copy here offered barbers who had left, and did not know the new ones, so a
+// customer who had already picked one on the home page was asked again.
+let BARBERS_DATA = [];
 
 const SVCS_DATA = [
-  { id:'corte',       n:'Corte Clásico',              dur:30,  price:'$13.000' },
+  { id:'corte',       n:'Corte',                      dur:30,  price:'$13.000' },
   { id:'barba',       n:'Barba',                      dur:30,  price:'$10.000' },
   { id:'perf_corte',  n:'Perfilado de Corte',         dur:20,  price:'$6.000'  },
   { id:'perf_barba',  n:'Perfilado de Barba',         dur:20,  price:'$6.000'  },
@@ -297,11 +300,19 @@ const SVC_BARBERS = {
   disenos:     ['didian','emerson'],
 };
 
-// Fetch config (servicios + barberos) — prices and roster stay in sync with DB.
-fetch(API + '/config/negocio/publico?tenant=saulfino')
+// Fetch config (servicios + barberos) — prices and roster stay in sync with DB. Nothing is asked until the list is here:
+// then the barber and the service chosen on the home page are applied, and the first screen is the first thing still missing.
+let _cargando = false;
+function cargarConfig() {
+  if (_cargando) return;
+  _cargando = true;
+  mostrarCarga(false);
+  const corte = new AbortController();
+  const reloj = setTimeout(function(){ corte.abort(); }, 15000);
+  fetch(API + '/config/negocio/publico?tenant=saulfino', { signal: corte.signal })
   .then(function(r){ return r.json(); })
   .then(function(json){
-    if (!json.ok) return;
+    if (!json.ok || !Array.isArray(json.barberos) || !json.barberos.length) throw new Error('config_no_disponible');
     var _pById = {};
     (json.servicios || []).forEach(function(s){ _pById[s.servicio_id] = s.precio_activo; });
     var _SID = {
@@ -314,17 +325,27 @@ fetch(API + '/config/negocio/publico?tenant=saulfino')
       if (sid && _pById[sid] != null)
         svc.price = '$' + _pById[sid].toLocaleString('es-CL');
     });
-    if (Array.isArray(json.barberos) && json.barberos.length) {
-      BARBERS_DATA = json.barberos.map(function(b){
-        return { id: b.queue_id, bid: b.bid, n: b.nombre.toUpperCase(),
-                 spec: b.spec, ini: b.iniciales };
-      });
-      if (step === 1) renderBarbers();
-    }
-  }).catch(function(){});
+    BARBERS_DATA = json.barberos.map(function(b){
+      return { id: b.queue_id, bid: b.bid, n: b.nombre.toUpperCase(),
+               spec: b.spec, ini: b.iniciales };
+    });
+    const primero = readParams();
+    renderBarbers();
+    renderSvcs();
+    showStep(primero);
+  })
+  .catch(function(){ mostrarCarga(true); })
+  .finally(function(){ clearTimeout(reloj); _cargando = false; });
+}
+function mostrarCarga(fallo) {
+  document.getElementById('s0Msg').textContent = fallo
+    ? 'No pudimos cargar la agenda. Revisa tu conexión e intenta de nuevo.' : 'Cargando la agenda...';
+  document.getElementById('s0Retry').style.display = fallo ? 'block' : 'none';
+  showStep(0);
+}
 
 // ── State ─────────────────────────────────────────────────────
-let step = 1;
+let step = 0;              // 0 = loading the barber list; 1 to 5 = the steps; 6 = confirmed
 let pickedBarber = null;   // { id, bid, n, spec, ini }
 let pickedSvc    = null;   // { id, n, dur, price }
 let pickedDate   = null;   // 'YYYY-MM-DD'
@@ -336,6 +357,7 @@ const DIAS = ['D','L','M','M','J','V','S'];
 const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 
 // ── URL Params pre-fill ──────────────────────────────────────
+// Returns the first step still missing. A barber who is not in the active list (an old link) is asked for in step 1.
 function readParams() {
   const p = new URLSearchParams(location.search);
   const bidParam  = p.get('bid');
@@ -348,21 +370,18 @@ function readParams() {
     const s = SVCS_DATA.find(x => x.id === svcParam);
     if (s) { pickedSvc = s; }
   }
-  if (pickedBarber && pickedSvc) { step = 3; }
-  else if (pickedBarber) { step = 2; }
+  if (pickedBarber && pickedSvc) return 3;
+  if (pickedBarber) return 2;
+  return 1;
 }
 
 // ── Init ──────────────────────────────────────────────────────
 function init() {
-  readParams();
-  renderBarbers();
-  renderSvcs();
   const now = new Date();
   calYear  = now.getFullYear();
   calMonth = now.getMonth();
   renderCalendar();
-  renderDots();
-  showStep(step);
+  cargarConfig();
 }
 
 // ── Steps ─────────────────────────────────────────────────────
@@ -379,7 +398,7 @@ function showStep(n) {
   document.getElementById('s' + n).classList.add('on');
   document.getElementById('backBtn').style.display = n > 1 ? 'flex' : 'none';
   document.getElementById('topbarSub').textContent =
-    ['','¿Con quién?','¿Qué servicio?','¿Qué día?','¿A qué hora?','Tus datos','¡Confirmada!'][n];
+    ['Agenda tu cita','¿Con quién?','¿Qué servicio?','¿Qué día?','¿A qué hora?','Tus datos','¡Confirmada!'][n];
   renderDots();
   if (n === 4) loadSlots();
   if (n === 5) renderFormSummary();
