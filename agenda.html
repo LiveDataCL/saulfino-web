@@ -278,20 +278,23 @@ const API = 'https://barberpilot-api-production.up.railway.app';
 // customer who had already picked one on the home page was asked again.
 let BARBERS_DATA = [];
 
-const SVCS_DATA = [
-  { id:'corte',       n:'Corte',                      dur:30,  price:'$13.000' },
-  { id:'barba',       n:'Barba',                      dur:30,  price:'$10.000' },
-  { id:'perf_corte',  n:'Perfilado de Corte',         dur:20,  price:'$6.000'  },
-  { id:'perf_barba',  n:'Perfilado de Barba',         dur:20,  price:'$6.000'  },
-  { id:'perf_cejas',  n:'Perfilado de Cejas',         dur:20,  price:'$4.000'  },
-  { id:'corte_barba', n:'Corte + Barba',              dur:60,  price:'$22.000' },
-  { id:'corte_perfb', n:'Corte + Perfilado Barba',    dur:45,  price:'$16.000' },
-  { id:'corte_cejas', n:'Corte + Cejas',              dur:45,  price:'$16.000' },
-  { id:'barba_cejas', n:'Barba + Cejas',              dur:30,  price:'$13.000' },
-  { id:'mat_cabello', n:'Matizado Canas Cabello',     dur:45,  price:'$8.000'  },
-  { id:'mat_barba',   n:'Matizado Canas Barba',       dur:30,  price:'$5.000'  },
-  { id:'disenos',     n:'Diseños',                    dur:60,  price:'Desde $6.000' },
+// Only the server's code for each service and the minutes it books (the same as its own list). NAME and PRICE come from the panel, through
+// the server; a service the panel does not have, or has without a price, is not offered.
+const RESERVABLES = [
+  { id:'corte', sid:'s01', dur:30 },
+  { id:'barba', sid:'s02', dur:30 },
+  { id:'perf_corte', sid:'s05', dur:20 },
+  { id:'perf_barba', sid:'s08', dur:20 },
+  { id:'perf_cejas', sid:'s06', dur:20 },
+  { id:'corte_barba', sid:'s03', dur:60 },
+  { id:'corte_perfb', sid:'s04', dur:45 },
+  { id:'corte_cejas', sid:'s12', dur:45 },
+  { id:'barba_cejas', sid:'s07', dur:30 },
+  { id:'mat_cabello', sid:'s09', dur:45 },
+  { id:'mat_barba', sid:'s10', dur:30 },
+  { id:'disenos', dur:60 },
 ];
+let SVCS_DATA = [];
 
 // Service restrictions (same as index.html)
 const SVC_BARBERS = {
@@ -312,19 +315,13 @@ function cargarConfig() {
   fetch(API + '/config/negocio/publico?tenant=saulfino', { signal: corte.signal })
   .then(function(r){ return r.json(); })
   .then(function(json){
-    if (!json.ok || !Array.isArray(json.barberos) || !json.barberos.length) throw new Error('config_no_disponible');
-    var _pById = {};
-    (json.servicios || []).forEach(function(s){ _pById[s.servicio_id] = s.precio_activo; });
-    var _SID = {
-      corte:'s01', barba:'s02', perf_corte:'s05', perf_barba:'s08', perf_cejas:'s06',
-      corte_barba:'s03', corte_perfb:'s04', corte_cejas:'s12', barba_cejas:'s07',
-      mat_cabello:'s09', mat_barba:'s10'
-    };
-    SVCS_DATA.forEach(function(svc){
-      var sid = _SID[svc.id];
-      if (sid && _pById[sid] != null)
-        svc.price = '$' + _pById[sid].toLocaleString('es-CL');
-    });
+    if (!json.ok || !Array.isArray(json.servicios) || !json.servicios.length || !Array.isArray(json.barberos) || !json.barberos.length) throw new Error('config_no_disponible');
+    const _plano = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    SVCS_DATA = RESERVABLES.map(function(p){
+      const d = json.servicios.find(function(s){ return p.sid ? s.servicio_id === p.sid : _plano(s.nombre_canonico) === p.id; });
+      return d && d.precio_activo != null ? { id: p.id, dur: p.dur, n: d.nombre_canonico, price: '$' + Number(d.precio_activo).toLocaleString('es-CL') } : null;
+    }).filter(Boolean);
+    if (!SVCS_DATA.length) throw new Error('sin_servicios');
     BARBERS_DATA = json.barberos.map(function(b){
       return { id: b.queue_id, bid: b.bid, n: b.nombre.toUpperCase(),
                spec: b.spec, ini: b.iniciales };
