@@ -278,21 +278,22 @@ const API = 'https://barberpilot-api-production.up.railway.app';
 // customer who had already picked one on the home page was asked again.
 let BARBERS_DATA = [];
 
-// Only the server's code for each service and the minutes it books (the same as its own list). NAME and PRICE come from the panel, through
-// the server; a service the panel does not have, or has without a price, is not offered.
+// Only the server's code for each service. NAME, PRICE and the MINUTES it books come from the panel, through
+// the server; a service the panel does not have, or has without a price, is not offered. svc = what the booking asks for: the panel's own id when
+// the server gives its minutes, or the older code for a server that does not.
 const RESERVABLES = [
-  { id:'corte', sid:'s01', dur:30 },
-  { id:'barba', sid:'s02', dur:30 },
-  { id:'perf_corte', sid:'s05', dur:20 },
-  { id:'perf_barba', sid:'s08', dur:20 },
-  { id:'perf_cejas', sid:'s06', dur:20 },
-  { id:'corte_barba', sid:'s03', dur:60 },
-  { id:'corte_perfb', sid:'s04', dur:45 },
-  { id:'corte_cejas', sid:'s12', dur:45 },
-  { id:'barba_cejas', sid:'s07', dur:30 },
-  { id:'mat_cabello', sid:'s09', dur:45 },
-  { id:'mat_barba', sid:'s10', dur:30 },
-  { id:'disenos', dur:60 },
+  { id:'corte', sid:'s01' },
+  { id:'barba', sid:'s02' },
+  { id:'perf_corte', sid:'s05' },
+  { id:'perf_barba', sid:'s08' },
+  { id:'perf_cejas', sid:'s06' },
+  { id:'corte_barba', sid:'s03' },
+  { id:'corte_perfb', sid:'s04' },
+  { id:'corte_cejas', sid:'s12' },
+  { id:'barba_cejas', sid:'s07' },
+  { id:'mat_cabello', sid:'s09' },
+  { id:'mat_barba', sid:'s10' },
+  { id:'disenos' },
 ];
 let SVCS_DATA = [];
 
@@ -319,7 +320,7 @@ function cargarConfig() {
     const _plano = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     SVCS_DATA = RESERVABLES.map(function(p){
       const d = json.servicios.find(function(s){ return p.sid ? s.servicio_id === p.sid : _plano(s.nombre_canonico) === p.id; });
-      return d && d.precio_activo != null ? { id: p.id, dur: p.dur, n: d.nombre_canonico, price: '$' + Number(d.precio_activo).toLocaleString('es-CL') } : null;
+      return d && d.precio_activo != null ? { id: p.id, svc: d.reserva_min ? d.servicio_id : p.id, dur: d.reserva_min, n: d.nombre_canonico, price: '$' + Number(d.precio_activo).toLocaleString('es-CL') } : null;
     }).filter(Boolean);
     if (!SVCS_DATA.length) throw new Error('sin_servicios');
     BARBERS_DATA = json.barberos.map(function(b){
@@ -448,7 +449,7 @@ function renderSvcs() {
     <div class="svc-pill${pickedSvc?.id === s.id ? ' sel' : ''}" id="sp_${s.id}" onclick="selSvc('${s.id}')">
       <div class="svc-pill-left">
         <div class="svc-pill-name">${s.n}</div>
-        <div class="svc-pill-dur">${s.dur} min</div>
+        <div class="svc-pill-dur">${s.dur ? s.dur + ' min' : ''}</div>
       </div>
       <div class="svc-pill-price">${s.price}</div>
     </div>
@@ -537,7 +538,7 @@ async function loadSlots() {
     `${['lunes','martes','miércoles','jueves','viernes','sábado'][((dateObj.getDay()+6)%7)]} ${dy} de ${MESES[mo-1]}`;
 
   try {
-    const r = await fetch(`${API}/appointments/slots?bid=${pickedBarber.bid}&date=${pickedDate}&svc_id=${pickedSvc.id}`);
+    const r = await fetch(`${API}/appointments/slots?bid=${pickedBarber.bid}&date=${pickedDate}&svc_id=${pickedSvc.svc}`);
     const j = await r.json();
     if (!j.ok) throw new Error(j.error);
     renderSlots(j.slots || []);
@@ -611,7 +612,7 @@ async function confirmarCita() {
   const bid = pickedBarber.bid;
 
   try {
-    const body = { bid, svc_id: pickedSvc.id, fecha: pickedDate, hora_inicio: pickedSlot.hora,
+    const body = { bid, svc_id: pickedSvc.svc, fecha: pickedDate, hora_inicio: pickedSlot.hora,
                    client_name: name, client_phone: phone, client_email: email || null };
     const r = await fetch(`${API}/appointments`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
